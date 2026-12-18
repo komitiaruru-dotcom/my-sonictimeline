@@ -93,6 +93,19 @@
             <p class="mt-2 text-gray-600 max-w-2xl mx-auto"></p>
         </header>
 
+        <!-- API Key Section -->
+        <section id="api-key-section" class="bg-white rounded-xl shadow-lg p-4 md:p-6 mb-8">
+            <h3 class="text-xl font-bold text-gray-800 mb-2">Gemini APIキー</h3>
+            <p class="text-gray-600 mb-4 text-sm">AI概要生成を使う場合のみ、必要なときにその都度作成した外部キーをここに入力してください。キーはこのブラウザ内（localStorage）にだけ保存され、GoogleのAPI以外へは送られません。コードやGitHubには書き込まないでください。<a class="text-blue-600 underline" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">Google AI Studioでキーを作成</a></p>
+            <label for="gemini-api-key" class="block text-sm font-medium text-gray-700 mb-1">APIキー</label>
+            <div class="flex flex-col sm:flex-row gap-2">
+                <input id="gemini-api-key" type="password" autocomplete="off" placeholder="AIza... または AQ...." class="flex-1 p-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                <button id="save-api-key-btn" type="button" class="font-bold py-2 px-4 rounded-md shadow bg-[#0070d1] text-white hover:opacity-90 transition">保存</button>
+                <button id="clear-api-key-btn" type="button" class="font-bold py-2 px-4 rounded-md shadow bg-white text-red-600 border border-red-200 hover:bg-red-50 transition">削除</button>
+            </div>
+            <p id="api-key-status" class="text-sm text-gray-600 mt-2" role="status"></p>
+        </section>
+
         <div class="bg-white rounded-xl shadow-lg p-4 md:p-6 mb-8 sticky top-4 z-10">
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
@@ -222,8 +235,63 @@
             let currentSearch = '';
             
             let chart;
+            // --- API & Config ---
+            // 外部キーはコードに埋め込まず、必要なときに作成して入力欄から受け取る。
+            // 保存先はこのブラウザの localStorage のみ。
+            const GEMINI_MODEL = 'gemini-flash-latest';
+            const API_KEY_STORAGE_KEY = 'geminiApiKey';
+            const apiKeyInput = document.getElementById('gemini-api-key');
+            const saveApiKeyBtn = document.getElementById('save-api-key-btn');
+            const clearApiKeyBtn = document.getElementById('clear-api-key-btn');
+            const apiKeyStatus = document.getElementById('api-key-status');
 
-            const apiKey = "";
+            function updateApiKeyStatus() {
+                if (!apiKeyStatus) return;
+                apiKeyStatus.textContent = localStorage.getItem(API_KEY_STORAGE_KEY)
+                    ? '保存済みのキーがあります。使い終わったら「削除」と、Google側でのキー削除も行ってください。'
+                    : 'キーは未保存です。生成機能を使うときに作成して入力してください。';
+            }
+            if (apiKeyInput) {
+                apiKeyInput.value = localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+            }
+            if (saveApiKeyBtn) {
+                saveApiKeyBtn.addEventListener('click', () => {
+                    const value = apiKeyInput.value.trim();
+                    if (!value) {
+                        alert('APIキーを入力してください。');
+                        apiKeyInput.focus();
+                        return;
+                    }
+                    localStorage.setItem(API_KEY_STORAGE_KEY, value);
+                    updateApiKeyStatus();
+                });
+            }
+            if (clearApiKeyBtn) {
+                clearApiKeyBtn.addEventListener('click', () => {
+                    localStorage.removeItem(API_KEY_STORAGE_KEY);
+                    if (apiKeyInput) apiKeyInput.value = '';
+                    updateApiKeyStatus();
+                });
+            }
+            updateApiKeyStatus();
+
+            function getApiKey() {
+                return (apiKeyInput && apiKeyInput.value.trim()) || localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+            }
+
+            async function fetchGemini(payload) {
+                const apiKey = getApiKey();
+                if (!apiKey) {
+                    alert('Gemini APIキーを入力してください。キーは必要なときにその都度作成できます。');
+                    if (apiKeyInput) apiKeyInput.focus();
+                    throw new Error('APIキーが未入力です');
+                }
+                return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                    body: JSON.stringify(payload)
+                });
+            }
 
             async function generateSummary(game, button, summaryDiv) {
                 button.disabled = true;
@@ -232,7 +300,6 @@
 
                 const systemPrompt = "あなたはゲームに詳しいアナリストです。ユーザーから指定されたゲームについて、そのゲームのストーリー、ゲームシステムとしての特徴、そして発売当時の評価や後世に与えた影響などを、日本語で300字程度の魅力的な紹介文にまとめてください。";
                 const userQuery = `'${game.title}' というゲームについてまとめてください。`;
-                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
 
                 try {
                     const payload = {
@@ -242,11 +309,7 @@
                         },
                     };
 
-                    const response = await fetch(apiUrl, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
+                    const response = await fetchGemini(payload);
 
                     if (!response.ok) {
                         throw new Error(`API Error: ${response.statusText}`);

@@ -96,6 +96,19 @@
         </header>
 
         <main>
+            <!-- API Key Section -->
+            <section id="api-key-section" class="glass-card rounded-2xl shadow-lg p-6 md:p-8 mb-8">
+                <h2 class="text-xl font-bold text-gray-800 mb-2">Gemini APIキー</h2>
+                <p class="text-gray-600 mb-4 text-sm">外部キーは必要なときにその都度作成し、ここに入力してください。キーはこのブラウザ内（localStorage）にだけ保存され、GoogleのAPI以外へは送られません。コードやGitHubには書き込まないでください。<a class="text-indigo-600 underline" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">Google AI Studioでキーを作成</a></p>
+                <label for="gemini-api-key" class="block text-sm font-medium text-gray-700 mb-1">APIキー</label>
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <input id="gemini-api-key" type="password" autocomplete="off" placeholder="AIza... または AQ...." class="flex-1 p-3 border border-gray-300 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+                    <button id="save-api-key-btn" type="button" class="btn-primary font-bold py-3 px-4 rounded-lg shadow-md">保存</button>
+                    <button id="clear-api-key-btn" type="button" class="font-bold py-3 px-4 rounded-lg shadow-md bg-white text-red-600 border border-red-200 hover:bg-red-50 transition">削除</button>
+                </div>
+                <p id="api-key-status" class="text-sm text-gray-600 mt-2" role="status"></p>
+            </section>
+
             <!-- Input Section -->
             <section id="input-section" class="glass-card rounded-2xl shadow-lg p-6 md:p-8 mb-8">
                 <h2 class="text-xl font-bold text-gray-800 mb-2">情景を入力</h2>
@@ -245,7 +258,63 @@
             const plotOutput = document.getElementById('plot-output');
 
             let lastGeneratedDescriptions = null;
-            const apiKey = "AIzaSyAHltGAm3g3C6Jx0rZ_xWYXSLLWwYSFZtE";
+            // --- API & Config ---
+            // 外部キーはコードに埋め込まず、必要なときに作成して入力欄から受け取る。
+            // 保存先はこのブラウザの localStorage のみ。
+            const GEMINI_MODEL = 'gemini-flash-latest';
+            const API_KEY_STORAGE_KEY = 'geminiApiKey';
+            const apiKeyInput = document.getElementById('gemini-api-key');
+            const saveApiKeyBtn = document.getElementById('save-api-key-btn');
+            const clearApiKeyBtn = document.getElementById('clear-api-key-btn');
+            const apiKeyStatus = document.getElementById('api-key-status');
+
+            function updateApiKeyStatus() {
+                if (!apiKeyStatus) return;
+                apiKeyStatus.textContent = localStorage.getItem(API_KEY_STORAGE_KEY)
+                    ? '保存済みのキーがあります。使い終わったら「削除」と、Google側でのキー削除も行ってください。'
+                    : 'キーは未保存です。生成機能を使うときに作成して入力してください。';
+            }
+            if (apiKeyInput) {
+                apiKeyInput.value = localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+            }
+            if (saveApiKeyBtn) {
+                saveApiKeyBtn.addEventListener('click', () => {
+                    const value = apiKeyInput.value.trim();
+                    if (!value) {
+                        alert('APIキーを入力してください。');
+                        apiKeyInput.focus();
+                        return;
+                    }
+                    localStorage.setItem(API_KEY_STORAGE_KEY, value);
+                    updateApiKeyStatus();
+                });
+            }
+            if (clearApiKeyBtn) {
+                clearApiKeyBtn.addEventListener('click', () => {
+                    localStorage.removeItem(API_KEY_STORAGE_KEY);
+                    if (apiKeyInput) apiKeyInput.value = '';
+                    updateApiKeyStatus();
+                });
+            }
+            updateApiKeyStatus();
+
+            function getApiKey() {
+                return (apiKeyInput && apiKeyInput.value.trim()) || localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+            }
+
+            async function fetchGemini(payload) {
+                const apiKey = getApiKey();
+                if (!apiKey) {
+                    alert('Gemini APIキーを入力してください。キーは必要なときにその都度作成できます。');
+                    if (apiKeyInput) apiKeyInput.focus();
+                    throw new Error('APIキーが未入力です');
+                }
+                return fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                    body: JSON.stringify(payload)
+                });
+            }
 
             const senseConfig = {
                 sight: { title: "視覚 - Sight", color: "#3b82f6", icon: `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>` },
@@ -286,7 +355,6 @@
 
                 const systemPrompt = `あなたはプロの作家であり、情景描写の達人です。ユーザーが提示したお題や情景に対して、五感（視覚、聴覚、嗅覚、味覚、触覚）をフル活用した、具体的で詩的な描写のアイデアをそれぞれ3～5個ずつ提供してください。`;
                 const userQuery = `お題: ${scene}`;
-                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
                 
                 try {
                      const payload = {
@@ -307,7 +375,7 @@
                         }
                     };
 
-                    const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                    const response = await fetchGemini(payload);
                     if (!response.ok) { throw new Error(`API Error: ${response.statusText}`); }
                     
                     const result = await response.json();
@@ -350,11 +418,10 @@
 
                 const systemPrompt = `あなたは創造力豊かな作家です。与えられたテーマと五感の描写を基に、読者の心を引き込むような短い物語（200～300字程度）を創作してください。情景だけでなく、キャラクターの心情や行動も少し含めると、より魅力的な物語になります。`;
                 const userQuery = `テーマ: ${scene}\n\n五感の描写:\n${sensoryDetails}`;
-                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
 
                 try {
                     const payload = { contents: [{ parts: [{ text: userQuery }] }], systemInstruction: { parts: [{ text: systemPrompt }] } };
-                    const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                    const response = await fetchGemini(payload);
 
                     if (!response.ok) { throw new Error(`API Error: ${response.statusText}`); }
                     const result = await response.json();
@@ -387,7 +454,6 @@
                 
                 const systemPrompt = `あなたはプロのキャラクターデザイナーです。与えられたテーマの情景にふさわしい、ユニークで魅力的な登場人物を一人作成してください。以下の項目について、具体的に記述してください。`;
                 const userQuery = `テーマ: ${scene}`;
-                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
 
                 try {
                      const payload = {
@@ -407,7 +473,7 @@
                         }
                     };
 
-                    const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                    const response = await fetchGemini(payload);
                     if (!response.ok) { throw new Error(`API Error: ${response.statusText}`); }
                     
                     const result = await response.json();
@@ -447,11 +513,10 @@
                 
                 const systemPrompt = `あなたはキャラクターの感情を描写するのが得意な小説家です。与えられたテーマ、情景描写、そして短い物語を基に、その場にいる人物の視点から、心の声や感情が伝わる短いモノローグ（150～200字程度）を創作してください。`;
                 const userQuery = `テーマ: ${scene}\n\n物語の状況:\n${story.includes('生成中') || story.includes('エラー') ? '（物語はまだ生成されていませんが、このテーマの情景です）' : story}`;
-                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
 
                 try {
                     const payload = { contents: [{ parts: [{ text: userQuery }] }], systemInstruction: { parts: [{ text: systemPrompt }] } };
-                    const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                    const response = await fetchGemini(payload);
 
                     if (!response.ok) { throw new Error(`API Error: ${response.statusText}`); }
                     const result = await response.json();
@@ -485,11 +550,10 @@
 
                 const systemPrompt = `あなたは経験豊富な編集者であり、ストーリーテラーです。与えられたテーマと物語の冒頭部分を基に、「次に何が起こるか」についての興味をそそるプロットのアイデアを3つ、箇条書きで提案してください。それぞれのアイデアは、物語を異なる方向へ導くユニークなものであるべきです。`;
                 const userQuery = `テーマ: ${scene}\n\n物語の冒頭:\n${story.includes('生成中') || story.includes('エラー') ? '（物語はまだ生成されていません）' : story}`;
-                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
 
                  try {
                     const payload = { contents: [{ parts: [{ text: userQuery }] }], systemInstruction: { parts: [{ text: systemPrompt }] } };
-                    const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                    const response = await fetchGemini(payload);
 
                     if (!response.ok) { throw new Error(`API Error: ${response.statusText}`); }
                     const result = await response.json();
